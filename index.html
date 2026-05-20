@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>リスナーマップ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', 'Yu Gothic', sans-serif;
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      background: #0d1117;
+    }
+
+    /* ───── Sidebar ───── */
+    .sidebar {
+      width: 270px;
+      flex-shrink: 0;
+      background: #161b22;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #30363d;
+    }
+
+    .sidebar-header {
+      padding: 18px 16px 14px;
+      background: linear-gradient(160deg, #1c3d5e 0%, #0f2a45 100%);
+      border-bottom: 1px solid #30363d;
+    }
+
+    .sidebar-title {
+      font-size: 1.15rem;
+      font-weight: bold;
+      color: #e6edf3;
+      letter-spacing: 0.08em;
+      text-align: center;
+    }
+
+    .sidebar-subtitle {
+      font-size: 0.7rem;
+      color: #8b949e;
+      text-align: center;
+      margin-top: 5px;
+    }
+
+    .listener-count {
+      display: inline-block;
+      background: #58a6ff22;
+      border: 1px solid #58a6ff55;
+      color: #58a6ff;
+      font-size: 0.68rem;
+      padding: 2px 8px;
+      border-radius: 10px;
+      margin: 8px auto 0;
+      display: block;
+      width: fit-content;
+      text-align: center;
+    }
+
+    .listener-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+
+    .listener-list::-webkit-scrollbar { width: 3px; }
+    .listener-list::-webkit-scrollbar-track { background: transparent; }
+    .listener-list::-webkit-scrollbar-thumb { background: #30363d; border-radius: 2px; }
+
+    .listener-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      margin-bottom: 4px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      user-select: none;
+    }
+
+    .listener-card:hover {
+      background: #21262d;
+      border-color: #58a6ff;
+      transform: translateX(3px);
+    }
+
+    .listener-card.active {
+      background: #1a3a5c;
+      border-color: #58a6ff;
+      box-shadow: 0 0 0 1px #58a6ff33, inset 0 0 8px #58a6ff11;
+    }
+
+    .card-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      flex-shrink: 0;
+      border: 2px solid rgba(255,255,255,0.1);
+      overflow: hidden;
+    }
+
+    .card-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    .card-info { min-width: 0; }
+
+    .card-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: #e6edf3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-region {
+      font-size: 0.7rem;
+      color: #8b949e;
+      margin-top: 2px;
+    }
+
+    /* ───── Map ───── */
+    #map { flex: 1; }
+
+    /* ───── Pin ───── */
+    .pin-icon {
+      overflow: visible !important;
+      background: none !important;
+      border: none !important;
+    }
+
+    .pin-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 44px;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.5));
+    }
+
+    .pin-wrap.dropping {
+      animation: pinDrop 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      transform-origin: bottom center;
+    }
+
+    @keyframes pinDrop {
+      0%   { transform: translateY(-420px) scaleY(0.8); opacity: 0; }
+      55%  { opacity: 1; }
+      72%  { transform: translateY(10px) scaleY(1.05); }
+      86%  { transform: translateY(-5px) scaleY(0.98); }
+      100% { transform: translateY(0) scaleY(1); }
+    }
+
+    .pin-head {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3rem;
+      border: 3px solid rgba(255,255,255,0.7);
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.15s;
+    }
+
+    .pin-head:hover { transform: scale(1.1); }
+
+    .pin-head img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    .pin-tail {
+      width: 0;
+      height: 0;
+      border-left: 9px solid transparent;
+      border-right: 9px solid transparent;
+      margin-top: -2px;
+    }
+
+    .pin-shadow {
+      width: 16px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.3);
+      margin-top: 1px;
+      animation: shadowAppear 0.7s ease forwards;
+    }
+
+    @keyframes shadowAppear {
+      0% { transform: scaleX(0); opacity: 0; }
+      100% { transform: scaleX(1); opacity: 1; }
+    }
+
+    /* ───── Popup ───── */
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px !important;
+      padding: 0 !important;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.22) !important;
+      border: 1px solid #e4e8ef;
+    }
+
+    .leaflet-popup-content { margin: 0 !important; }
+    .leaflet-popup-tip-container { margin-top: -1px; }
+
+    .popup-inner {
+      padding: 14px 16px;
+      min-width: 210px;
+      max-width: 260px;
+      font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+    }
+
+    .popup-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #eee;
+    }
+
+    .popup-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      flex-shrink: 0;
+      border: 2px solid rgba(0,0,0,0.08);
+      overflow: hidden;
+    }
+
+    .popup-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    .popup-name {
+      font-size: 0.95rem;
+      font-weight: bold;
+      color: #1a1a2e;
+    }
+
+    .popup-place {
+      font-size: 0.72rem;
+      color: #777;
+      margin-top: 2px;
+    }
+
+    .popup-msg {
+      font-size: 0.84rem;
+      color: #333;
+      line-height: 1.75;
+    }
+
+    /* ───── Toast hint ───── */
+    .hint {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      background: rgba(0,0,0,0.65);
+      color: #fff;
+      font-size: 0.78rem;
+      padding: 7px 16px;
+      border-radius: 20px;
+      pointer-events: none;
+      transition: opacity 0.6s;
+      white-space: nowrap;
+    }
+
+    .hint.hide { opacity: 0; }
+  </style>
+</head>
+<body>
+
+<div class="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-title">📻 リスナーマップ</div>
+    <div class="sidebar-subtitle">名前をクリックしてピンを刺そう</div>
+    <div class="listener-count" id="listenerCount"></div>
+  </div>
+  <div class="listener-list" id="listenerList"></div>
+</div>
+
+<div id="map"></div>
+<div class="hint" id="hint">👈 左のリスナーをクリックしてみよう</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="listeners.js"></script>
+<script>
+
+  // ─── 地図初期化 ───
+  const map = L.map('map', {
+    center: [37.0, 136.5],
+    zoom: 5,
+    zoomControl: true,
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 18,
+  }).addTo(map);
+
+  // ─── 状態 ───
+  let activeMarker = null;
+  let activeCard = null;
+
+  // ─── アバター HTML 生成（画像 or 絵文字）───
+  function avatarContent(listener) {
+    if (listener.image) {
+      return `<img src="${listener.image}" alt="${listener.name}" />`;
+    }
+    return listener.emoji;
+  }
+
+  function avatarStyle(listener) {
+    if (listener.image) return '';
+    return `background:${listener.bg};`;
+  }
+
+  // ─── ピンアイコン生成 ───
+  function makePinIcon(listener) {
+    return L.divIcon({
+      className: 'pin-icon',
+      html: `
+        <div class="pin-wrap dropping">
+          <div class="pin-head" style="${avatarStyle(listener)} border-color:${listener.color}">
+            ${avatarContent(listener)}
+          </div>
+          <div class="pin-tail" style="border-top:14px solid ${listener.color}"></div>
+          <div class="pin-shadow"></div>
+        </div>`,
+      iconSize: [44, 60],
+      iconAnchor: [22, 58],
+      popupAnchor: [0, -60],
+    });
+  }
+
+  // ─── リスナー選択 ───
+  function selectListener(listener, card) {
+    // カードのアクティブ状態更新
+    if (activeCard) activeCard.classList.remove('active');
+    card.classList.add('active');
+    activeCard = card;
+
+    // 既存ピン削除
+    if (activeMarker) {
+      map.removeLayer(activeMarker);
+      activeMarker = null;
+    }
+
+    // 地図をフライ移動してからピンを落とす
+    map.flyTo([listener.lat, listener.lng], 11, { duration: 1.1, easeLinearity: 0.3 });
+
+    setTimeout(() => {
+      dropPin(listener);
+    }, 900);
+
+    // ヒントを隠す
+    document.getElementById('hint').classList.add('hide');
+  }
+
+  // ─── ピン設置 ───
+  function dropPin(listener) {
+    const icon = makePinIcon(listener);
+
+    activeMarker = L.marker([listener.lat, listener.lng], { icon })
+      .addTo(map);
+
+    const popupHtml = `
+      <div class="popup-inner">
+        <div class="popup-head">
+          <div class="popup-avatar" style="${avatarStyle(listener)} border-color:${listener.color}20">
+            ${avatarContent(listener)}
+          </div>
+          <div>
+            <div class="popup-name">${listener.name}</div>
+            <div class="popup-place">📍 ${listener.region}</div>
+          </div>
+        </div>
+        <div class="popup-msg">${listener.message.replace(/\n/g, '<br>')}</div>
+      </div>`;
+
+    activeMarker.bindPopup(popupHtml, { maxWidth: 280 });
+  }
+
+  // ─── サイドバー構築 ───
+  const listEl = document.getElementById('listenerList');
+  document.getElementById('listenerCount').textContent = `${LISTENERS.length} 人のリスナーが登録中`;
+
+  LISTENERS.forEach(listener => {
+    const card = document.createElement('div');
+    card.className = 'listener-card';
+    card.innerHTML = `
+      <div class="card-avatar" style="${avatarStyle(listener)} border-color:${listener.color}44">
+        ${avatarContent(listener)}
+      </div>
+      <div class="card-info">
+        <div class="card-name">${listener.name}</div>
+        <div class="card-region">📍 ${listener.region}</div>
+      </div>`;
+
+    card.addEventListener('click', () => selectListener(listener, card));
+    listEl.appendChild(card);
+  });
+</script>
+</body>
+</html>
